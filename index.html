@@ -1,0 +1,474 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI RT Live Hand Scanner</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+     background-image: url("C:\\Users\\rohan\\Downloads\\image_b1cca232.jpg");
+  background-size: cover;
+    color: #00eaff;
+    font-family: Arial, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 15px;
+}
+#bgVideo {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;
+  z-index: -1;
+  transform: none;
+}
+
+.scanner {
+    width: 30%;
+    max-width: 420px;
+    border: 1px solid #1dd1d1;
+    border-radius: 20px;
+    padding: 20px;
+    
+    text-align: center;
+    box-shadow: 0 0 30px #00eaff33;
+}
+
+
+
+h1 {
+    font-size: 24px;
+    letter-spacing: 3px;
+    text-shadow: 0 0 15px #0be8e8f5;
+}
+
+.camera {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4/5;
+    overflow: hidden;
+    border: 2px solid rgba(9, 237, 237, 0.885);
+    border-radius: 15px;
+}
+
+video, canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+}
+
+canvas {
+    z-index: 2;
+}
+
+.laser {
+    position: absolute;
+    z-index: 3;
+    width: 100%;
+    height: 3px;
+    background: #00ffff;
+    box-shadow: 0 0 15px 5px #00ffff;
+    animation: scan 2.5s linear infinite alternate;
+    pointer-events: none;
+}
+
+@keyframes scan {
+    from { top: 0; }
+    to { top: 100%; }
+}
+
+.status {
+    margin: 18px 0;
+    font-size: 14px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+.bar {
+    height: 9px;
+    background: #19374a;
+    border-radius: 20px;
+    overflow: hidden;
+}
+
+#progress {
+    width: 0%;
+    height: 100%;
+    background: #06fdfd;
+    box-shadow: 0 0 15px #0fe0e7;
+    transition: width .15s;
+}
+
+#percent {
+    margin-top: 10px;
+}
+
+button {
+    width: 100%;
+    margin-top: 20px;
+    padding: 15px;
+    background: #063b55;
+    color: white;
+    border: 1px solid #00eaff;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+</style>
+</head>
+
+<body>
+
+<div class="scanner">
+
+    <h1>HAND SCANNER</h1>
+    <p>LIVE AI HAND DETECTION</p>
+
+    <div class="camera">
+
+        <video id="video" autoplay muted playsinline></video>
+
+        <canvas id="canvas"></canvas>
+
+        <div class="laser" id="laser"
+             style="display:none"></div>
+
+    </div>
+
+    <div class="status" id="status">
+        READY TO SCAN
+    </div>
+
+    <div class="bar">
+        <div id="progress"></div>
+    </div>
+
+    <div id="percent">0%</div>
+
+    <button id="start">
+        START HAND SCANNING
+    </button>
+ <!-- BACKGROUND VIDEO -->
+<video autoplay muted loop playsinline id="bgVideo">
+  <source src="C:\Users\rohan\Downloads\istockphoto-1350666420-640_adpp_is.mp4" type="video/mp4">
+</video>
+</video>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+const statusText = document.getElementById("status");
+const progressBar = document.getElementById("progress");
+const percent = document.getElementById("percent");
+const startButton = document.getElementById("start");
+const laser = document.getElementById("laser");
+
+let camera = null;
+let stream = null;
+let running = false;
+let handDetected = false;
+let progress = 0;
+let completed = false;
+let scanInterval = null;
+
+
+const hands = new Hands({
+    locateFile: (file) => {
+        return "https://cdn.jsdelivr.net/npm/@mediapipe/hands/" + file;
+    }
+});
+
+hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.7,
+    minTrackingConfidence: 0.7
+});
+
+// HAND DETECTION
+
+hands.onResults(results => {
+
+    if (!running) return;
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    handDetected = !!(
+        results.multiHandLandmarks &&
+        results.multiHandLandmarks.length > 0
+    );
+
+    if (handDetected) {
+
+        const hand = results.multiHandLandmarks[0];
+
+        drawConnectors(
+            ctx,
+            hand,
+            HAND_CONNECTIONS,
+            {
+                color: "#00eaff",
+                lineWidth: 4
+            }
+        );
+
+        drawLandmarks(
+            ctx,
+            hand,
+            {
+                color: "#ffffff",
+                fillColor: "#00ffae",
+                lineWidth: 2,
+                radius: 4
+            }
+        );
+
+        statusText.innerText = "HAND DETECTED";
+        statusText.style.color = "#00ffae";
+
+    } else {
+
+        statusText.innerText = "PLACE YOUR HAND IN CAMERA";
+        statusText.style.color = "#00eaff";
+
+    }
+
+});
+
+// STOP CAMERA
+
+function stopCamera() {
+
+    running = false;
+
+    if (scanInterval) {
+        clearInterval(scanInterval);
+        scanInterval = null;
+    }
+
+    if (camera) {
+        camera.stop();
+        camera = null;
+    }
+
+    if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+    }
+
+    video.srcObject = null;
+}
+
+// SCAN COMPLETE
+
+function finishScanning() {
+
+    if (completed) return;
+
+    completed = true;
+    running = false;
+
+    statusText.innerText = "SCAN COMPLETE ✓";
+    statusText.style.color = "#00ffae";
+
+    progressBar.style.width = "100%";
+    percent.innerText = "100%";
+
+    stopCamera();
+
+    // OPEN NEXT PAGE AFTER SCANNING
+
+    setTimeout(() => {
+
+        window.location.href = "next.html";
+
+    }, 1000);
+}
+
+// START SCANNING
+
+async function startScanning() {
+
+    if (running) return;
+
+    try {
+
+        startButton.disabled = true;
+
+        statusText.innerText = "STARTING CAMERA...";
+
+        progress = 0;
+        handDetected = false;
+        completed = false;
+
+        progressBar.style.width = "0%";
+        percent.innerText = "0%";
+
+        // CHECK CAMERA SUPPORT
+
+        if (!navigator.mediaDevices ||
+            !navigator.mediaDevices.getUserMedia) {
+
+            throw new Error(
+                "Camera requires HTTPS or localhost."
+            );
+        }
+
+        // CAMERA PERMISSION
+
+        stream = await navigator.mediaDevices.getUserMedia({
+
+            audio: false,
+
+            video: {
+                facingMode: "user",
+                width: { ideal: 640 },
+                height: { ideal: 800 }
+            }
+
+        });
+
+        video.srcObject = stream;
+
+        await new Promise(resolve => {
+
+            if (video.readyState >= 1) {
+                resolve();
+            } else {
+                video.onloadedmetadata = resolve;
+            }
+
+        });
+
+        await video.play();
+
+        running = true;
+
+        laser.style.display = "block";
+
+        statusText.innerText = "LOOKING FOR YOUR HAND...";
+
+
+        camera = new Camera(video, {
+
+            onFrame: async () => {
+
+                if (!running) return;
+
+                await hands.send({
+                    image: video
+                });
+
+            },
+
+            width: 640,
+            height: 800
+
+        });
+
+        camera.start();
+
+        // PROGRESS SCANNING
+
+        scanInterval = setInterval(() => {
+
+            if (!running || completed) return;
+
+            if (handDetected) {
+
+                progress += 1;
+
+                progressBar.style.width =
+                    progress + "%";
+
+                percent.innerText =
+                    progress + "%";
+
+                statusText.innerText =
+                    "SCANNING HAND...";
+
+                if (progress >= 100) {
+
+                    finishScanning();
+
+                }
+
+            } else {
+
+                progress = 0;
+
+                progressBar.style.width = "0%";
+
+                percent.innerText = "0%";
+
+            }
+
+        }, 100);
+
+    } catch (error) {
+
+        console.error("Scanner Error:", error);
+
+        stopCamera();
+
+        laser.style.display = "none";
+
+        statusText.innerText =
+            "ERROR: " + error.message;
+
+        startButton.disabled = false;
+
+        alert("Scanner Error: " + error.message);
+
+    }
+
+}
+
+// BUTTON EVENT
+
+startButton.addEventListener(
+    "click",
+    startScanning
+);
+
+// CLEANUP
+
+window.addEventListener("beforeunload", () => {
+    stopCamera();
+});
+
+</script>
+
+</body>
+</html>
